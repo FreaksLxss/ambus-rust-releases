@@ -1,15 +1,15 @@
 {
   "releases": {
-    "0.9.3": {
-      "release_url": "https://github.com/FreaksLxss/ambus-rust-releases/releases/tag/rust-v0.9.3",
-      "base_url": "https://github.com/FreaksLxss/ambus-rust-releases/releases/download/rust-v0.9.3/",
+    "0.9.4": {
+      "release_url": "https://github.com/FreaksLxss/ambus-rust-releases/releases/tag/rust-v0.9.4",
+      "base_url": "https://github.com/FreaksLxss/ambus-rust-releases/releases/download/rust-v0.9.4/",
       "checksums_file": "SHA256SUMS.txt",
       "signature_file": "SHA256SUMS.txt.sig"
     }
   },
   "platforms": {
     "windows": {
-      "version": "0.9.3",
+      "version": "0.9.4",
       "mandatory": false,
       "downloads": {
         "installer-x64": {
@@ -21,7 +21,7 @@
       }
     },
     "macos": {
-      "version": "0.9.3",
+      "version": "0.9.4",
       "mandatory": false,
       "downloads": {
         "installer": {
@@ -33,7 +33,7 @@
       }
     },
     "linux": {
-      "version": "0.9.3",
+      "version": "0.9.4",
       "mandatory": false,
       "downloads": {
         "amd64": {
