@@ -1,0 +1,51 @@
+{
+  "releases": {
+    "0.8.0": {
+      "release_url": "https://github.com/FreaksLxss/ambus-rust-releases/releases/tag/rust-v0.8.0",
+      "base_url": "https://github.com/FreaksLxss/ambus-rust-releases/releases/download/rust-v0.8.0/",
+      "checksums_file": "SHA256SUMS.txt",
+      "signature_file": "SHA256SUMS.txt.sig"
+    }
+  },
+  "platforms": {
+    "windows": {
+      "version": "0.8.0",
+      "mandatory": false,
+      "downloads": {
+        "installer-x64": {
+          "file": "Ambus-Rust-Windows-Setup-x64.exe"
+        },
+        "archive-x64": {
+          "file": "Ambus-Rust-Windows-x64.zip"
+        }
+      }
+    },
+    "macos": {
+      "version": "0.8.0",
+      "mandatory": false,
+      "downloads": {
+        "installer": {
+          "file": "Ambus-Rust-macOS.dmg"
+        },
+        "archive": {
+          "file": "Ambus-Rust-macOS.tar.gz"
+        }
+      }
+    },
+    "linux": {
+      "version": "0.8.0",
+      "mandatory": false,
+      "downloads": {
+        "amd64": {
+          "file": "Ambus-Rust-Linux-amd64.tar.gz"
+        },
+        "deb-amd64": {
+          "file": "Ambus-Rust-Linux-amd64.deb"
+        },
+        "rpm-amd64": {
+          "file": "Ambus-Rust-Linux-x86_64.rpm"
+        }
+      }
+    }
+  }
+}
