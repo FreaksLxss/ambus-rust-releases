@@ -1,0 +1,193 @@
+# Ambus Rust channel build and release.
+#
+# This workflow does NOT live in the private ambus-rust repo.
+# It lives in the public build repo (FreaksLxss/ambus-rust-releases)
+# at .github/workflows/rust-release.yml, checks out the private
+# source with the SOURCE_TOKEN secret, builds Windows, macOS and
+# Linux, and publishes only to the Rust channel in that same
+# public repo. It never touches ambusvpn-releases or the Flutter
+# updates.json. Publishing is off unless the run is started with
+# publish=true, after the Windows test passes.
+#
+# Secrets and variables needed in the public build repo:
+#   SOURCE_TOKEN                 fine-grained PAT, read-only,
+#                                only FreaksLxss/ambus-rust
+#                                (Contents: read)
+#   AMBUS_VPN_SIGNING_KEY        Ed25519 release signing key,
+#                                the same secret the Flutter
+#                                release uses
+#   AMBUS_UPDATE_PUBLIC_KEY_HEX  repository variable (not secret):
+#                                public key hex baked into the app
+# Optional, macOS signing and notarization:
+#   MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD,
+#   MACOS_SIGN_IDENTITY, MACOS_NOTARY_PROFILE secrets
+
+name: Ambus Rust release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the release and updates-rust.json"
+        type: boolean
+        default: false
+      ref:
+        description: "ambus-rust ref to build"
+        type: string
+        default: "main"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+          - name: macos
+            os: macos-latest
+          - name: linux
+            os: ubuntu-latest
+    env:
+      AMBUS_UPDATE_PUBLIC_KEY_HEX: ${{ vars.AMBUS_UPDATE_PUBLIC_KEY_HEX }}
+      AMBUS_UPDATE_MANIFEST_URL: https://raw.githubusercontent.com/FreaksLxss/ambus-rust-releases/main/updates-rust.json
+    steps:
+      - name: Check out private source
+        uses: actions/checkout@v4
+        with:
+          repository: FreaksLxss/ambus-rust
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: source
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Linux system dependencies for GPUI
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libxcb-xkb-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libasound2-dev rpm
+
+      - name: Check, clippy, test
+        working-directory: source
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        working-directory: source
+        run: bash packaging/linux/build-linux.sh
+
+      - name: Package macOS
+        if: runner.os == 'macOS'
+        working-directory: source
+        env:
+          AMBUS_MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          AMBUS_MACOS_NOTARY_PROFILE: ${{ secrets.MACOS_NOTARY_PROFILE }}
+        run: bash packaging/macos/build-macos.sh
+
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        run: choco install innosetup -y --no-progress
+
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        working-directory: source
+        shell: pwsh
+        run: ./packaging/windows/build-windows.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ambus-rust-${{ matrix.name }}
+          path: source/dist/*
+          if-no-files-found: error
+
+  release:
+    name: checksums, sign, manifest
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out private source for the release scripts
+        uses: actions/checkout@v4
+        with:
+          repository: FreaksLxss/ambus-rust
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: source
+
+      - name: Check out this public repo
+        uses: actions/checkout@v4
+        with:
+          path: public
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Assemble dist, checksums, signature, manifest
+        env:
+          AMBUS_VPN_SIGNING_KEY: ${{ secrets.AMBUS_VPN_SIGNING_KEY }}
+        run: |
+          mkdir -p dist
+          cp artifacts/Ambus-Rust-* dist/ || true
+          version="$(python3 - source/Cargo.toml <<'PY'
+          import re, sys
+          text = open(sys.argv[1]).read().split("[workspace.package]", 1)[1]
+          print(re.search(r'^version\s*=\s*"([^"]+)"', text, re.M).group(1))
+          PY
+          )"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          cd dist
+          sha256sum Ambus-Rust-* > SHA256SUMS.txt
+          printf '# Ambus VPN version: %s\n' "$version" >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cd ..
+          if [ -n "$AMBUS_VPN_SIGNING_KEY" ]; then
+            (cd source && cargo run --release -q -p ambus-core \
+              --example sign_checksums -- "$GITHUB_WORKSPACE/dist/SHA256SUMS.txt")
+          else
+            echo "::warning::AMBUS_VPN_SIGNING_KEY missing, release unsigned, updater will refuse it"
+          fi
+          VERSION="$version" python3 source/packaging/make-manifest.py dist
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ambus-rust-release
+          path: dist/*
+          if-no-files-found: error
+
+      # Publishing is a deliberate tap after the Windows test.
+      # Default runs stop at the artifact above.
+      - name: Publish Rust channel release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="rust-v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" \
+              --title "Ambus VPN (Rust) $VERSION" \
+              --notes "Rust channel build. Separate from the Flutter release."
+          fi
+          cp dist/updates-rust.json public/updates-rust.json
+          cd public
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git add updates-rust.json
+          git commit -m "Rust channel manifest $VERSION" || echo "manifest unchanged"
+          git push
