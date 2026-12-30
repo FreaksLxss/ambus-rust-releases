@@ -16,8 +16,8 @@
 #   AMBUS_VPN_SIGNING_KEY        Ed25519 release signing key,
 #                                the same secret the Flutter
 #                                release uses
-#   AMBUS_UPDATE_PUBLIC_KEY_HEX  repository variable (not secret):
-#                                public key hex baked into the app
+# The update public key is derived from the signing key in CI,
+# so no repository variable is needed.
 # Optional, macOS signing and notarization:
 #   MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD,
 #   MACOS_SIGN_IDENTITY, MACOS_NOTARY_PROFILE secrets
@@ -54,7 +54,6 @@ jobs:
           - name: linux
             os: ubuntu-latest
     env:
-      AMBUS_UPDATE_PUBLIC_KEY_HEX: ${{ vars.AMBUS_UPDATE_PUBLIC_KEY_HEX }}
       AMBUS_UPDATE_MANIFEST_URL: https://raw.githubusercontent.com/FreaksLxss/ambus-rust-releases/main/updates-rust.json
     steps:
       - name: Check out private source
@@ -74,6 +73,24 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-x11-dev libxcb-xkb-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libasound2-dev rpm
+
+      - name: Derive update public key from signing key
+        shell: bash
+        working-directory: source
+        env:
+          AMBUS_VPN_SIGNING_KEY: ${{ secrets.AMBUS_VPN_SIGNING_KEY }}
+        run: |
+          if [ -n "$AMBUS_VPN_SIGNING_KEY" ]; then
+            echo "derive" > /tmp/ambus-derive.txt
+            out=$(cargo run -q -p ambus-core --example sign_checksums -- /tmp/ambus-derive.txt)
+            hex=$(echo "$out" | sed -n 's/^public key hex: //p')
+            if [ -n "$hex" ]; then
+              echo "AMBUS_UPDATE_PUBLIC_KEY_HEX=$hex" >> "$GITHUB_ENV"
+              echo "Update public key derived from signing key."
+            fi
+          else
+            echo "::warning::AMBUS_VPN_SIGNING_KEY missing, updater will refuse this build"
+          fi
 
       - name: Check, clippy, test
         working-directory: source
